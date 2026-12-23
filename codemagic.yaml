@@ -1,0 +1,38 @@
+workflows:
+  ios-unsigned-ipa:
+    name: FeWare Engine MC Unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      node: 22
+      xcode: latest
+    scripts:
+      - name: Install npm dependencies and build web bundle
+        script: |
+          npm ci
+          npm run build
+      - name: Sync Capacitor iOS project
+        script: |
+          npx cap sync ios
+      - name: Build unsigned Xcode archive
+        script: |
+          mkdir -p build
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -archivePath build/FeWareEngineMC.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Package FeWare-Engine-MC-unsigned.ipa
+        script: |
+          mkdir -p build/Payload
+          cp -R "build/FeWareEngineMC.xcarchive/Products/Applications/App.app" "build/Payload/"
+          cd build
+          zip -r -q FeWare-Engine-MC-unsigned.ipa Payload
+          ls -lh FeWare-Engine-MC-unsigned.ipa
+    artifacts:
+      - build/FeWare-Engine-MC-unsigned.ipa
