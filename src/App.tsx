@@ -20,7 +20,7 @@ export const App: React.FC = () => {
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
-    const id = window.setTimeout(() => setShowSplash(false), 950);
+    const id = window.setTimeout(() => setShowSplash(false), 450);
     return () => window.clearTimeout(id);
   }, []);
 
@@ -85,7 +85,11 @@ export const App: React.FC = () => {
           <div>
             <div className="brand-title">FeWare Engine MC</div>
             <div className="brand-sub">
-              {snapshot?.activeProjectName ? `PC: ${snapshot.activeProjectName}` : 'Offline Ready • Local Library'}
+              {snapshot?.activeProjectName
+                ? `PC: ${snapshot.activeProjectName}`
+                : connected
+                  ? cfg.serverUrl.replace(/^https?:\/\//, '')
+                  : `Saved: ${cfg.serverUrl.replace(/^https?:\/\//, '')} • Offline Ready`}
             </div>
           </div>
         </div>

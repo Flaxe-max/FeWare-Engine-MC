@@ -30,12 +30,16 @@ workflows:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
-      - name: Package FeWare-Engine-MC-unsigned.ipa
+      - name: Package FeWare-Engine-MC-unsigned.ipa (preserving symlinks)
         script: |
           mkdir -p build/Payload
-          cp -R "build/FeWareEngineMC.xcarchive/Products/Applications/App.app" "build/Payload/"
+          cp -a "build/FeWareEngineMC.xcarchive/Products/Applications/App.app" "build/Payload/"
+          chmod +x "build/Payload/App.app/App"
+          test -f "build/Payload/App.app/public/index.html"
+          ls -la "build/Payload/App.app/"
+          ls -la "build/Payload/App.app/Frameworks/" || true
           cd build
-          zip -r -q FeWare-Engine-MC-unsigned.ipa Payload
+          zip -r -y -q FeWare-Engine-MC-unsigned.ipa Payload
           ls -lh FeWare-Engine-MC-unsigned.ipa
     artifacts:
       - build/FeWare-Engine-MC-unsigned.ipa

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Link2, Send, Check, XCircle, Pause, Play, RotateCcw, OctagonAlert, Terminal, QrCode, Settings2
 } from 'lucide-react';
 import type { ConnectionConfig, McpServerSnapshot } from '../types';
-import { callMcpTool, claimPairingCode, createAiPlan, runPlanVerb } from '../api/mcpClient';
+import { callMcpTool, claimPairingCode, createAiPlan, getDefaultServerUrl, runPlanVerb } from '../api/mcpClient';
 import { ScreenMirror } from './ScreenMirror';
 
 export const McpTab: React.FC<{
@@ -14,9 +14,9 @@ export const McpTab: React.FC<{
   onSnapshotRefresh: () => Promise<void>;
 }> = ({ cfg, snapshot, connected, onConfigUpdate, onSnapshotRefresh }) => {
   const isHttpsProxy = typeof window !== 'undefined' && window.location.protocol === 'https:';
-  const [serverInput, setServerInput] = useState(isHttpsProxy ? window.location.origin : cfg.serverUrl);
+  const [serverInput, setServerInput] = useState(cfg.serverUrl || getDefaultServerUrl());
   const [pairCode, setPairCode] = useState('');
-  const [deviceName, setDeviceName] = useState(cfg.deviceName || 'FeWare Mobile');
+  const [deviceName, setDeviceName] = useState(cfg.deviceName || 'FeWare iPhone');
   const [qrPaste, setQrPaste] = useState('');
   const [showAdvancedPair, setShowAdvancedPair] = useState(false);
   const [showPairCard, setShowPairCard] = useState(!cfg.token);
@@ -28,12 +28,22 @@ export const McpTab: React.FC<{
   const [cmdError, setCmdError] = useState('');
   const [compileResult, setCompileResult] = useState<string>('');
 
+  const saveServerOnly = () => {
+    const cleanUrl = serverInput.trim().replace(/\/+$/, '');
+    if (!cleanUrl) return;
+    onConfigUpdate({ ...cfg, serverUrl: cleanUrl, deviceName });
+    setPairStatus(`Saved Server URL (${cleanUrl}) persistently.`);
+    void onSnapshotRefresh();
+  };
+
   const handlePair = async () => {
     if (pairingBusy) return;
     setPairingBusy(true);
     setPairStatus('Connecting to FeWare MCP Server...');
     try {
-      let targetUrl = (isHttpsProxy && !showAdvancedPair ? window.location.origin : serverInput).trim();
+      let targetUrl = (serverInput || cfg.serverUrl || getDefaultServerUrl()).trim().replace(/\/+$/, '');
+      if (isHttpsProxy && !showAdvancedPair) targetUrl = window.location.origin;
+
       let code = pairCode.replace(/[\s-]+/g, '').toUpperCase();
       if (qrPaste.trim().startsWith('{')) {
         const parsed = JSON.parse(qrPaste.trim()) as { host?: string; port?: number; code?: string };
@@ -58,7 +68,7 @@ export const McpTab: React.FC<{
       setPairStatus(`Paired cleanly as "${res.device.deviceName}".`);
       await onSnapshotRefresh();
     } catch (err) {
-      setPairStatus(err instanceof Error ? err.message : 'Pairing error.');
+      setPairStatus(err instanceof Error ? err.message : 'Pairing failed — verify PC server is started & LAN Opt-In is checked.');
     } finally {
       setPairingBusy(false);
     }
@@ -107,24 +117,37 @@ export const McpTab: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Compact Pairing Header / Expandable Pairing Form */}
+      {/* Compact Persistent Connection / Pairing Header */}
       <div className="card">
         <div className="card-title" style={{ marginBottom: showPairCard ? 10 : 0 }}>
           <span className="row" style={{ gap: 6 }}>
-            <Link2 size={14} /> PC Pairing {cfg.token ? `(${cfg.deviceName})` : ''}
+            <Link2 size={14} /> {cfg.serverUrl.replace(/^https?:\/\//, '')}
           </span>
           <div className="row">
-            <span style={{ fontSize: 10.5, color: connected ? 'var(--ok)' : 'var(--text-muted)' }}>
-              {connected ? (cfg.token ? 'PAIRED' : 'PROXY LINK') : 'OFFLINE'}
+            <span style={{ fontSize: 10.5, color: connected ? 'var(--ok)' : 'var(--warn)' }}>
+              {connected ? (cfg.token ? 'PAIRED' : 'CONNECTED') : 'WAITING PC'}
             </span>
             <button className="btn btn-sm" onClick={() => setShowPairCard((v) => !v)} type="button">
-              <Settings2 size={12} /> {showPairCard ? 'Hide' : 'Pair'}
+              <Settings2 size={12} /> {showPairCard ? 'Hide' : 'Settings'}
             </button>
           </div>
         </div>
 
         {showPairCard && (
           <div style={{ display: 'grid', gap: 8 }}>
+            <div className="row">
+              <input
+                className="field"
+                style={{ flex: 1 }}
+                placeholder="PC Server URL (saved once, e.g. http://192.168.1.130:4789)"
+                value={serverInput}
+                onChange={(e) => setServerInput(e.target.value)}
+              />
+              <button className="btn btn-sm" onClick={saveServerOnly} type="button">
+                Save URL
+              </button>
+            </div>
+
             <div className="row">
               <input
                 className="field"
@@ -153,12 +176,6 @@ export const McpTab: React.FC<{
               <div style={{ display: 'grid', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
                 <input
                   className="field"
-                  placeholder="Server URL"
-                  value={serverInput}
-                  onChange={(e) => setServerInput(e.target.value)}
-                />
-                <input
-                  className="field"
                   placeholder="Device Name"
                   value={deviceName}
                   onChange={(e) => setDeviceName(e.target.value)}
@@ -177,7 +194,7 @@ export const McpTab: React.FC<{
                 className="btn btn-sm btn-danger"
                 onClick={() => {
                   onConfigUpdate({ ...cfg, token: '', deviceId: '' });
-                  setPairStatus('Disconnected from PC.');
+                  setPairStatus('Unpaired device token cleared.');
                 }}
                 type="button"
               >
@@ -228,7 +245,7 @@ export const McpTab: React.FC<{
         <textarea
           className="field"
           rows={2}
-          placeholder="Örn: küp oluştur, küpü kırmızı yap, 16 slotlu envanter kur..."
+          placeholder="Örn: parkur sahnesi kur, düşman devriye ekle, küpü kırmızı yap..."
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
@@ -245,7 +262,7 @@ export const McpTab: React.FC<{
         {compileResult && <pre className="diff-pre" style={{ marginTop: 8 }}>{compileResult}</pre>}
       </div>
 
-      {/* Action Plan, Diff & Safety (immediately below Prompt!) */}
+      {/* Action Plan, Diff & Safety */}
       {plan && (
         <div className="card" style={{ borderColor: plan.state === 'WaitingForApproval' ? 'var(--accent-mono)' : 'var(--border-subtle)' }}>
           <div className="card-title">

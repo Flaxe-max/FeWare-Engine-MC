@@ -10,17 +10,25 @@ import type {
 
 const STORAGE_KEY = 'feware_mc_connection_v1';
 
+export const DEFAULT_LAN_SERVER_URL = 'http://192.168.1.130:4789';
+
+export function getDefaultServerUrl(): string {
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+    return window.location.origin;
+  }
+  return DEFAULT_LAN_SERVER_URL;
+}
+
 export function loadConnectionConfig(): ConnectionConfig {
-  const defaultUrl =
-    typeof window !== 'undefined' && window.location.protocol === 'https:'
-      ? window.location.origin
-      : 'http://127.0.0.1:4789';
+  const defaultUrl = getDefaultServerUrl();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as ConnectionConfig;
       if (typeof window !== 'undefined' && window.location.protocol === 'https:' && parsed.serverUrl.startsWith('http://')) {
         parsed.serverUrl = window.location.origin;
+      } else if (!parsed.serverUrl || parsed.serverUrl.includes('127.0.0.1')) {
+        parsed.serverUrl = defaultUrl;
       }
       return parsed;
     }
@@ -31,7 +39,7 @@ export function loadConnectionConfig(): ConnectionConfig {
     serverUrl: defaultUrl,
     token: '',
     deviceId: '',
-    deviceName: 'FeWare Mobile',
+    deviceName: 'FeWare iPhone',
   };
 }
 
@@ -161,6 +169,13 @@ export function sendRemoteMirrorInput(
 
 export function fetchMotionPreview(cfg: ConnectionConfig, name: string): Promise<MotionPreviewData> {
   return apiFetch<MotionPreviewData>(cfg, `/api/mocap/preview/${encodeURIComponent(name)}`);
+}
+
+export function fetchMocapLibrary(cfg: ConnectionConfig): Promise<{
+  uploads: MocapUploadManifest[];
+  motions: Array<{ name: string; path: string; sizeBytes: number; modifiedUtc: string }>;
+}> {
+  return apiFetch(cfg, '/api/mocap/library');
 }
 
 export function uploadMocapVideo(

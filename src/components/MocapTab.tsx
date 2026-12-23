@@ -5,8 +5,8 @@ import {
 } from 'lucide-react';
 import type { ConnectionConfig, MocapClipRecord, MotionPreviewData } from '../types';
 import { deleteClip, listClips, saveClip } from '../storage/mocapDb';
-import { fetchMotionPreview, uploadMocapVideo } from '../api/mcpClient';
-import { MotionPreview3D } from './MotionPreview3D';
+import { fetchMocapLibrary, fetchMotionPreview, uploadMocapVideo } from '../api/mcpClient';
+import { generateSampleHumanoidWalk, MotionPreview3D } from './MotionPreview3D';
 
 type PreviewFilterId = 'clean' | 'mono' | 'contrast' | 'film' | 'lowlight' | 'silhouette';
 
@@ -49,6 +49,7 @@ export const MocapTab: React.FC<{
   const [exposureVal, setExposureVal] = useState(0);
 
   const [clips, setClips] = useState<MocapClipRecord[]>([]);
+  const [pcMotions, setPcMotions] = useState<Array<{ name: string; path: string; sizeBytes: number }>>([]);
   const [selectedPlaybackUrl, setSelectedPlaybackUrl] = useState<{ id: string; url: string; kind: 'video' | 'snapshot' } | null>(null);
   const [uploadPct, setUploadPct] = useState<Record<string, number>>({});
   const [preview3D, setPreview3D] = useState<MotionPreviewData | null>(null);
@@ -289,6 +290,10 @@ export const MocapTab: React.FC<{
         fwMotionPath: manifest.fwMotionPath,
         uploadMessage: manifest.error || (manifest.fwMotionPath ? `Saved .fwmotion: ${manifest.fwMotionPath}` : `Queued in PC Mocap/Inbox (${manifest.status})`),
       });
+      if (manifest.status === 'Completed') {
+        void open3DPreview(clip.name);
+        void refreshPcLibrary();
+      }
     } catch (err) {
       await updateClipMeta(clip, {
         uploadStatus: 'failed',
@@ -303,6 +308,16 @@ export const MocapTab: React.FC<{
       setPreview3D(data);
     } catch (err) {
       setStatusNotice(err instanceof Error ? err.message : '3D preview unavailable for this capture.');
+    }
+  };
+
+  const refreshPcLibrary = async () => {
+    if (!connected) return;
+    try {
+      const lib = await fetchMocapLibrary(cfg);
+      setPcMotions(lib.motions || []);
+    } catch {
+      // ignore fetch error
     }
   };
 
@@ -503,7 +518,29 @@ export const MocapTab: React.FC<{
               }}
             />
           </label>
+          <button
+            className="btn btn-sm"
+            onClick={() => setPreview3D(generateSampleHumanoidWalk())}
+            type="button"
+          >
+            <Eye size={13} /> 3D Character Rig Sample
+          </button>
+          {connected && (
+            <button className="btn btn-sm" onClick={() => void refreshPcLibrary()} type="button">
+              <RefreshCw size={13} /> PC Motions ({pcMotions.length})
+            </button>
+          )}
         </div>
+
+        {pcMotions.length > 0 && (
+          <div className="row" style={{ marginTop: 8 }}>
+            {pcMotions.map((m) => (
+              <button key={m.name} className="btn btn-sm btn-primary" onClick={() => void open3DPreview(m.name)} type="button">
+                <Eye size={12} /> {m.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {statusNotice && (
           <div className="alert-box" style={{ marginTop: 8 }}>{statusNotice}</div>
