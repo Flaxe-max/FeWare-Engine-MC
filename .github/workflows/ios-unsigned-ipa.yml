@@ -1,0 +1,66 @@
+name: Build Unsigned iOS IPA (FeWare Engine MC)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'capacitor.config.ts'
+      - 'ios/**'
+      - '.github/workflows/ios-unsigned-ipa.yml'
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies and build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Sync Capacitor iOS project
+        run: |
+          npx cap sync ios
+
+      - name: Build unsigned Xcode Archive (CODE_SIGNING_ALLOWED=NO)
+        run: |
+          set -o pipefail
+          mkdir -p build/ipa
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -archivePath build/FeWareEngineMC.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build/build.log
+
+      - name: Package FeWare-Engine-MC-unsigned.ipa
+        run: |
+          mkdir -p build/Payload
+          cp -R "build/FeWareEngineMC.xcarchive/Products/Applications/App.app" "build/Payload/"
+          (cd build && zip -r -q "FeWare-Engine-MC-unsigned.ipa" Payload)
+          ls -lh build/FeWare-Engine-MC-unsigned.ipa
+
+      - name: Upload unsigned IPA and build log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FeWare-Engine-MC-unsigned-ipa
+          path: |
+            build/FeWare-Engine-MC-unsigned.ipa
+            build/build.log

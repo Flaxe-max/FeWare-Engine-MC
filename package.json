@@ -1,0 +1,26 @@
+{
+  "name": "feware-engine-mc",
+  "private": true,
+  "version": "0.5.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 4795",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4795"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.1.0",
+    "lucide-react": "^0.577.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.1.0",
+    "@capacitor/ios": "^7.1.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}
