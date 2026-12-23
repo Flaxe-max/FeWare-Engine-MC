@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Link2, Send, Check, XCircle, Pause, Play, RotateCcw, OctagonAlert, Terminal, QrCode
+  Link2, Send, Check, XCircle, Pause, Play, RotateCcw, OctagonAlert, Terminal, QrCode, Settings2
 } from 'lucide-react';
 import type { ConnectionConfig, McpServerSnapshot } from '../types';
 import { callMcpTool, claimPairingCode, createAiPlan, runPlanVerb } from '../api/mcpClient';
@@ -13,25 +13,36 @@ export const McpTab: React.FC<{
   onConfigUpdate: (next: ConnectionConfig) => void;
   onSnapshotRefresh: () => Promise<void>;
 }> = ({ cfg, snapshot, connected, onConfigUpdate, onSnapshotRefresh }) => {
-  const [serverInput, setServerInput] = useState(cfg.serverUrl);
+  const isHttpsProxy = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const [serverInput, setServerInput] = useState(isHttpsProxy ? window.location.origin : cfg.serverUrl);
   const [pairCode, setPairCode] = useState('');
   const [deviceName, setDeviceName] = useState(cfg.deviceName || 'FeWare Mobile');
   const [qrPaste, setQrPaste] = useState('');
+  const [showAdvancedPair, setShowAdvancedPair] = useState(false);
+  const [showPairCard, setShowPairCard] = useState(!cfg.token);
+  const [pairingBusy, setPairingBusy] = useState(false);
   const [pairStatus, setPairStatus] = useState('');
 
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cmdError, setCmdError] = useState('');
   const [compileResult, setCompileResult] = useState<string>('');
 
   const handlePair = async () => {
-    setPairStatus('Pairing with FeWare MCP Server...');
+    if (pairingBusy) return;
+    setPairingBusy(true);
+    setPairStatus('Connecting to FeWare MCP Server...');
     try {
-      let targetUrl = serverInput.trim();
-      let code = pairCode.trim();
+      let targetUrl = (isHttpsProxy && !showAdvancedPair ? window.location.origin : serverInput).trim();
+      let code = pairCode.replace(/[\s-]+/g, '').toUpperCase();
       if (qrPaste.trim().startsWith('{')) {
         const parsed = JSON.parse(qrPaste.trim()) as { host?: string; port?: number; code?: string };
-        if (parsed.host && parsed.port) targetUrl = `http://${parsed.host}:${parsed.port}`;
+        if (!isHttpsProxy && parsed.host && parsed.port) targetUrl = `http://${parsed.host}:${parsed.port}`;
         if (parsed.code) code = parsed.code;
+      }
+      if (!code) {
+        setPairStatus('Enter the 6-digit Pairing Code shown on PC FeWare MCP.');
+        return;
       }
       const res = await claimPairingCode(targetUrl, code, deviceName);
       const next: ConnectionConfig = {
@@ -42,33 +53,42 @@ export const McpTab: React.FC<{
       };
       onConfigUpdate(next);
       setServerInput(targetUrl);
+      setPairCode('');
+      setShowPairCard(false);
       setPairStatus(`Paired cleanly as "${res.device.deviceName}".`);
       await onSnapshotRefresh();
     } catch (err) {
       setPairStatus(err instanceof Error ? err.message : 'Pairing error.');
+    } finally {
+      setPairingBusy(false);
     }
   };
 
-  const handleSendPrompt = async () => {
-    if (!prompt.trim() || !connected) return;
+  const handleSendPrompt = async (customText?: string) => {
+    const text = (customText ?? prompt).trim();
+    if (!text || !connected || busy) return;
     setBusy(true);
+    setCmdError('');
     try {
-      await createAiPlan(cfg, prompt.trim());
-      setPrompt('');
+      await createAiPlan(cfg, text);
+      if (!customText) setPrompt('');
       await onSnapshotRefresh();
+    } catch (err) {
+      setCmdError(err instanceof Error ? err.message : 'Failed to create plan.');
     } finally {
       setBusy(false);
     }
   };
 
   const handleVerb = async (verb: 'approve' | 'reject' | 'pause' | 'resume' | 'stop' | 'undo') => {
-    if (!snapshot?.activePlan) return;
+    if (!snapshot?.activePlan || busy) return;
     setBusy(true);
+    setCmdError('');
     try {
       await runPlanVerb(cfg, snapshot.activePlan.planId, verb);
       await onSnapshotRefresh();
     } catch (err) {
-      setPairStatus(err instanceof Error ? err.message : 'Action rejected by server');
+      setCmdError(err instanceof Error ? err.message : 'Action failed.');
     } finally {
       setBusy(false);
     }
@@ -87,99 +107,119 @@ export const McpTab: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Pairing & Connection Card */}
+      {/* Compact Pairing Header / Expandable Pairing Form */}
       <div className="card">
-        <div className="card-title">
+        <div className="card-title" style={{ marginBottom: showPairCard ? 10 : 0 }}>
           <span className="row" style={{ gap: 6 }}>
-            <Link2 size={14} /> PC Pairing & MCP Link
+            <Link2 size={14} /> PC Pairing {cfg.token ? `(${cfg.deviceName})` : ''}
           </span>
-          <span style={{ fontSize: 10.5, color: connected ? 'var(--ok)' : 'var(--text-muted)' }}>
-            {connected ? 'CONNECTED' : 'DISCONNECTED'}
-          </span>
+          <div className="row">
+            <span style={{ fontSize: 10.5, color: connected ? 'var(--ok)' : 'var(--text-muted)' }}>
+              {connected ? (cfg.token ? 'PAIRED' : 'PROXY LINK') : 'OFFLINE'}
+            </span>
+            <button className="btn btn-sm" onClick={() => setShowPairCard((v) => !v)} type="button">
+              <Settings2 size={12} /> {showPairCard ? 'Hide' : 'Pair'}
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'grid', gap: 8 }}>
-          <input
-            className="field"
-            placeholder="PC Server URL (e.g. http://192.168.1.50:4789)"
-            value={serverInput}
-            onChange={(e) => setServerInput(e.target.value)}
-          />
-          <div className="row">
-            <input
-              className="field"
-              style={{ flex: 1 }}
-              placeholder="8-char Pairing Code"
-              value={pairCode}
-              onChange={(e) => setPairCode(e.target.value.toUpperCase())}
-            />
-            <input
-              className="field"
-              style={{ flex: 1 }}
-              placeholder="Device Name"
-              value={deviceName}
-              onChange={(e) => setDeviceName(e.target.value)}
-            />
-          </div>
-          <input
-            className="field"
-            placeholder="Optional: Paste scanned QR JSON payload"
-            value={qrPaste}
-            onChange={(e) => setQrPaste(e.target.value)}
-          />
-          <div className="row">
-            <button className="btn btn-primary" onClick={() => void handlePair()} type="button">
-              <QrCode size={14} /> Pair & Connect
-            </button>
+        {showPairCard && (
+          <div style={{ display: 'grid', gap: 8 }}>
+            <div className="row">
+              <input
+                className="field"
+                style={{ flex: 1, fontSize: 18, letterSpacing: '0.18em', textAlign: 'center', fontWeight: 700 }}
+                inputMode="numeric"
+                maxLength={8}
+                placeholder="6-Digit Code"
+                value={pairCode}
+                onChange={(e) => setPairCode(e.target.value.replace(/\s+/g, '').toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handlePair();
+                }}
+              />
+            </div>
+
+            <div className="row">
+              <button className="btn btn-primary" style={{ flex: 1 }} disabled={pairingBusy} onClick={() => void handlePair()} type="button">
+                <QrCode size={14} /> {pairingBusy ? 'Pairing...' : 'Pair & Connect'}
+              </button>
+              <button className="btn btn-sm" onClick={() => setShowAdvancedPair((a) => !a)} type="button">
+                Advanced
+              </button>
+            </div>
+
+            {showAdvancedPair && (
+              <div style={{ display: 'grid', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+                <input
+                  className="field"
+                  placeholder="Server URL"
+                  value={serverInput}
+                  onChange={(e) => setServerInput(e.target.value)}
+                />
+                <input
+                  className="field"
+                  placeholder="Device Name"
+                  value={deviceName}
+                  onChange={(e) => setDeviceName(e.target.value)}
+                />
+                <input
+                  className="field"
+                  placeholder="Optional QR JSON payload"
+                  value={qrPaste}
+                  onChange={(e) => setQrPaste(e.target.value)}
+                />
+              </div>
+            )}
+
             {cfg.token && (
               <button
-                className="btn btn-danger"
+                className="btn btn-sm btn-danger"
                 onClick={() => {
                   onConfigUpdate({ ...cfg, token: '', deviceId: '' });
                   setPairStatus('Disconnected from PC.');
                 }}
                 type="button"
               >
-                Disconnect
+                Unpair Device
               </button>
             )}
+            {pairStatus && <div className="alert-box">{pairStatus}</div>}
           </div>
-          {pairStatus && <div className="alert-box">{pairStatus}</div>}
-        </div>
+        )}
       </div>
 
       {/* Active Workspace Status */}
       {snapshot && (
         <div className="card">
           <div className="card-title">
-            <span>Active PC Workspace</span>
+            <span>{snapshot.activeProjectName || 'FeWare Project'}</span>
             <span className="status-pill" style={{ fontSize: 10 }}>
-              {snapshot.readOnlyMode ? 'PC READ-ONLY LOCK' : 'MUTATIONS ARMED'}
+              {snapshot.editorAttached ? 'EDITOR LIVE' : 'STANDALONE'}
             </span>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'grid', gap: 3 }}>
-            <div>Project: <strong style={{ color: 'var(--text-primary)' }}>{snapshot.activeProjectName || '-'}</strong></div>
-            <div>Scene: <strong style={{ color: 'var(--text-primary)' }}>{snapshot.activeScene || '-'}</strong></div>
-            <div>AI Provider: <strong style={{ color: 'var(--text-primary)' }}>{snapshot.activeProvider}</strong> • Model: <strong>{snapshot.activeModel}</strong></div>
-            <div>Editor Live Bridge: <strong style={{ color: snapshot.editorAttached ? 'var(--ok)' : 'var(--warn)' }}>{snapshot.editorAttached ? 'Attached' : 'Standalone Fallback'}</strong></div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            <span>AI: <strong style={{ color: 'var(--text-primary)' }}>{snapshot.activeProvider}</strong> ({snapshot.activeModel})</span>
+            <span>Mode: <strong style={{ color: snapshot.readOnlyMode ? 'var(--warn)' : 'var(--ok)' }}>{snapshot.readOnlyMode ? 'Read-Only' : 'Editable'}</strong></span>
           </div>
         </div>
       )}
 
-      {/* AI Prompt & Synced Conversation */}
+      {/* Prompt Composer */}
       <div className="card">
         <div className="card-title">
-          <span>Prompt & Synced Chat</span>
-          <span style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>Synced with PC</span>
+          <span>MCP Command</span>
+          {busy && <span style={{ fontSize: 10.5, color: 'var(--warn)' }}>Planning / Executing...</span>}
         </div>
 
         <div className="row" style={{ marginBottom: 8 }}>
           {[
-            'Küp rengini kırmızı yap',
-            'İki karakterli walk dance sinematik oluştur',
-            '16 slotlu envanter ve UI sistemi yap',
+            'Küp oluştur',
+            'Küpü kırmızı yap',
+            'Küpü mavi yap',
+            'Sahneyi kaydet',
           ].map((preset) => (
-            <button key={preset} className="btn btn-sm" onClick={() => setPrompt(preset)} type="button">
+            <button key={preset} className="btn btn-sm" disabled={!connected || busy} onClick={() => void handleSendPrompt(preset)} type="button">
               {preset}
             </button>
           ))}
@@ -187,37 +227,27 @@ export const McpTab: React.FC<{
 
         <textarea
           className="field"
-          rows={3}
-          placeholder="Tell FeWare Engine MCP what to inspect or plan..."
+          rows={2}
+          placeholder="Örn: küp oluştur, küpü kırmızı yap, 16 slotlu envanter kur..."
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
         <div className="row" style={{ marginTop: 8, justifyContent: 'space-between' }}>
           <button className="btn btn-primary" disabled={!connected || busy || !prompt.trim()} onClick={() => void handleSendPrompt()} type="button">
-            <Send size={14} /> Send Command Plan
+            <Send size={14} /> {busy ? 'Working...' : 'Send Command'}
           </button>
-          <button className="btn btn-sm" disabled={!connected} onClick={() => void checkCompileErrors()} type="button">
-            <Terminal size={13} /> C# Diagnostics
+          <button className="btn btn-sm" disabled={!connected || busy} onClick={() => void checkCompileErrors()} type="button">
+            <Terminal size={13} /> C# Check
           </button>
         </div>
 
+        {cmdError && <div className="alert-box danger" style={{ marginTop: 8 }}>{cmdError}</div>}
         {compileResult && <pre className="diff-pre" style={{ marginTop: 8 }}>{compileResult}</pre>}
-
-        {snapshot && snapshot.messages.length > 0 && (
-          <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-            {snapshot.messages.slice(-8).map((m) => (
-              <div key={m.id} className={`alert-box ${m.role === 'error' ? 'danger' : ''}`} style={{ padding: '6px 9px', fontSize: 12 }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>[{m.source}/{m.role}] </span>
-                {m.text}
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
-      {/* Action Plan, Diff & Safety */}
+      {/* Action Plan, Diff & Safety (immediately below Prompt!) */}
       {plan && (
-        <div className="card">
+        <div className="card" style={{ borderColor: plan.state === 'WaitingForApproval' ? 'var(--accent-mono)' : 'var(--border-subtle)' }}>
           <div className="card-title">
             <span>Action Plan • {plan.state}</span>
             <span>{Math.round(plan.progressPercent)}%</span>
@@ -226,14 +256,8 @@ export const McpTab: React.FC<{
 
           {plan.missingRequirements.length > 0 && (
             <div className="alert-box warn" style={{ marginBottom: 8 }}>
-              <strong>Missing Real Assets / Prerequisites:</strong>
+              <strong>Missing Requirements:</strong>
               {plan.missingRequirements.map((r, i) => <div key={i}>• {r}</div>)}
-            </div>
-          )}
-
-          {plan.affectedFiles.length > 0 && (
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 4 }}>
-              Files: {plan.affectedFiles.join(', ')}
             </div>
           )}
 
@@ -252,7 +276,7 @@ export const McpTab: React.FC<{
               onClick={() => void handleVerb('approve')}
               type="button"
             >
-              <Check size={14} /> Approve
+              <Check size={14} /> Approve &amp; Run
             </button>
             <button
               className="btn btn-sm"
@@ -272,7 +296,7 @@ export const McpTab: React.FC<{
               {plan.state === 'Paused' ? 'Resume' : 'Pause'}
             </button>
             <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => void handleVerb('stop')} type="button">
-              <OctagonAlert size={14} /> Stop & Rollback
+              <OctagonAlert size={14} /> Rollback
             </button>
             <button className="btn btn-sm" disabled={busy} onClick={() => void handleVerb('undo')} type="button">
               <RotateCcw size={14} /> Undo
@@ -280,8 +304,27 @@ export const McpTab: React.FC<{
           </div>
 
           {plan.resultMessage && (
-            <div className="alert-box" style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>{plan.resultMessage}</div>
+            <div className={`alert-box ${plan.state === 'Failed' ? 'danger' : ''}`} style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>
+              {plan.resultMessage}
+            </div>
           )}
+        </div>
+      )}
+
+      {/* Synced Chat History */}
+      {snapshot && snapshot.messages.length > 0 && (
+        <div className="card">
+          <div className="card-title">
+            <span>Synced Log (PC + Mobile)</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+            {snapshot.messages.slice(-6).map((m) => (
+              <div key={m.id} className={`alert-box ${m.role === 'error' ? 'danger' : ''}`} style={{ padding: '6px 9px', fontSize: 11.5 }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>[{m.source}/{m.role}] </span>
+                {m.text}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

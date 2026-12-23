@@ -30,6 +30,7 @@ declare module 'lucide-react' {
   export const OctagonAlert: React.FC<LucideProps>;
   export const Terminal: React.FC<LucideProps>;
   export const QrCode: React.FC<LucideProps>;
+  export const Settings2: React.FC<LucideProps>;
   export const Monitor: React.FC<LucideProps>;
   export const Lock: React.FC<LucideProps>;
   export const Unlock: React.FC<LucideProps>;
