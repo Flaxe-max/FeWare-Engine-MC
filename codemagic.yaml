@@ -11,14 +11,15 @@ workflows:
         script: |
           npm ci
           npm run build
-      - name: Sync Capacitor iOS project
+      - name: Sync Capacitor iOS project and CocoaPods
         script: |
           npx cap sync ios
+          cd ios/App && pod install
       - name: Build unsigned Xcode archive
         script: |
           mkdir -p build
           xcodebuild \
-            -project ios/App/App.xcodeproj \
+            -workspace ios/App/App.xcworkspace \
             -scheme App \
             -sdk iphoneos \
             -destination "generic/platform=iOS" \

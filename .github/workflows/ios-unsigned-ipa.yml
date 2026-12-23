@@ -29,16 +29,17 @@ jobs:
           npm ci
           npm run build
 
-      - name: Sync Capacitor iOS project
+      - name: Sync Capacitor iOS project and CocoaPods
         run: |
           npx cap sync ios
+          cd ios/App && pod install
 
       - name: Build unsigned Xcode Archive (CODE_SIGNING_ALLOWED=NO)
         run: |
           set -o pipefail
           mkdir -p build/ipa
           xcodebuild \
-            -project ios/App/App.xcodeproj \
+            -workspace ios/App/App.xcworkspace \
             -scheme App \
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
