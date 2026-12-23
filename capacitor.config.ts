@@ -9,7 +9,8 @@ const config: CapacitorConfig = {
     allowNavigation: ['*']
   },
   ios: {
-    contentInset: 'always'
+    contentInset: 'always',
+    backgroundColor: '#0d0e11'
   }
 };
 
