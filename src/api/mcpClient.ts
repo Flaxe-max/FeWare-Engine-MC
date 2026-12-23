@@ -11,14 +11,24 @@ import type {
 const STORAGE_KEY = 'feware_mc_connection_v1';
 
 export function loadConnectionConfig(): ConnectionConfig {
+  const defaultUrl =
+    typeof window !== 'undefined' && window.location.protocol === 'https:'
+      ? window.location.origin
+      : 'http://127.0.0.1:4789';
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as ConnectionConfig;
+    if (raw) {
+      const parsed = JSON.parse(raw) as ConnectionConfig;
+      if (typeof window !== 'undefined' && window.location.protocol === 'https:' && parsed.serverUrl.startsWith('http://')) {
+        parsed.serverUrl = window.location.origin;
+      }
+      return parsed;
+    }
   } catch {
     // ignore storage read error
   }
   return {
-    serverUrl: 'http://127.0.0.1:4789',
+    serverUrl: defaultUrl,
     token: '',
     deviceId: '',
     deviceName: 'FeWare Mobile',

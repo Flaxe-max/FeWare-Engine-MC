@@ -41,9 +41,11 @@ jobs:
             -project ios/App/App.xcodeproj \
             -scheme App \
             -sdk iphoneos \
+            -destination "generic/platform=iOS" \
             -configuration Release \
             -archivePath build/FeWareEngineMC.xcarchive \
             archive \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
