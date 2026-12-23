@@ -214,10 +214,10 @@ export const McpTab: React.FC<{
 
         <div className="row" style={{ marginBottom: 8 }}>
           {[
-            'Küp oluştur',
+            'Parkur sahnesi + hareketli platform scripti kur ve derle',
+            'Düşman devriye ve coin toplama scriptleri kur ve derle',
+            '16 slotlu envanter sistemi kur ve derle',
             'Küpü kırmızı yap',
-            'Küpü mavi yap',
-            'Sahneyi kaydet',
           ].map((preset) => (
             <button key={preset} className="btn btn-sm" disabled={!connected || busy} onClick={() => void handleSendPrompt(preset)} type="button">
               {preset}
@@ -258,6 +258,20 @@ export const McpTab: React.FC<{
             <div className="alert-box warn" style={{ marginBottom: 8 }}>
               <strong>Missing Requirements:</strong>
               {plan.missingRequirements.map((r, i) => <div key={i}>• {r}</div>)}
+            </div>
+          )}
+
+          {plan.steps.length > 1 && (
+            <div style={{ display: 'grid', gap: 4, marginBottom: 8, maxHeight: 160, overflowY: 'auto' }}>
+              {plan.steps.map((s) => {
+                const done = plan.state === 'Completed' || s.index < plan.currentStepIndex;
+                const active = plan.state === 'Running' && s.index === plan.currentStepIndex;
+                return (
+                  <div key={s.index} style={{ fontSize: 11.5, color: done ? 'var(--ok)' : active ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                    {done ? '✓' : active ? '▶' : '•'} {s.index + 1}. [{s.toolName}] {s.description}
+                  </div>
+                );
+              })}
             </div>
           )}
 
